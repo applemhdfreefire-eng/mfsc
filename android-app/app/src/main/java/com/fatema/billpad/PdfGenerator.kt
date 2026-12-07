@@ -247,8 +247,9 @@ object PdfGenerator {
             typeface = Typeface.create(family, if (bold) Typeface.BOLD else Typeface.NORMAL)
             textAlign = alignment
         }
-        if (fitToWidth && paint.measureText(value) > maxWidth) {
-            paint.textSize = (paint.textSize * maxWidth / paint.measureText(value)).coerceAtLeast(8f)
+        val targetWidth = if (fitToWidth) maxWidth * 0.9f else maxWidth
+        if (fitToWidth && paint.measureText(value) > targetWidth) {
+            paint.textSize = (paint.textSize * targetWidth / paint.measureText(value)).coerceAtLeast(8f)
         }
         val displayText = if (paint.measureText(value) <= maxWidth) {
             value
@@ -399,4 +400,3 @@ object PdfGenerator {
         }
         return result.toString()
     }
-}
