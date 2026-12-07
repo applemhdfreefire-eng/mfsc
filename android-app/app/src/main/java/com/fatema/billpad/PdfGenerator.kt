@@ -206,7 +206,7 @@ object PdfGenerator {
         canvas.drawRect(488f, 96.7f, 492f + dateWidth, 108.9f, white)
         drawPaperText(canvas, date, 490f, 97.7f, dateWidth + 2f, 10.2f)
         drawPaperText(canvas, document.customerName, 83f, 123f, 510f, 12f)
-        drawPaperText(canvas, customerAddress(document), 83f, 144.9f, 510f, 12f)
+        drawWrappedPaperText(canvas, customerAddress(document), 83f, 144.9f, 510f, 183f, 11f)
 
         items.forEachIndexed { index, item ->
             val rowTop = 186f + 18.48f * index
@@ -263,6 +263,72 @@ object PdfGenerator {
         }
         canvas.drawText(displayText, anchor, baseline, paint)
         canvas.restore()
+    }
+
+    private fun drawWrappedPaperText(
+        canvas: Canvas,
+        value: String,
+        left: Float,
+        top: Float,
+        maxWidth: Float,
+        bottom: Float,
+        textSize: Float
+    ) {
+        if (value.isBlank()) return
+        val lineHeight = 12f
+        val maxLines = ((bottom - top) / lineHeight).toInt().coerceAtLeast(1)
+        var paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(23, 23, 23)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            this.textSize = textSize
+        }
+        var lines = wrapText(value, paint, maxWidth)
+        while (lines.size > maxLines && paint.textSize > 8f) {
+            paint.textSize -= 0.5f
+            lines = wrapText(value, paint, maxWidth)
+        }
+        if (lines.size > maxLines) {
+            lines = lines.take(maxLines).toMutableList()
+            val lastIndex = lines.lastIndex
+            var lastLine = lines[lastIndex]
+            val ellipsis = "…"
+            while (lastLine.isNotEmpty() && paint.measureText(lastLine + ellipsis) > maxWidth) {
+                lastLine = lastLine.dropLast(1)
+            }
+            lines[lastIndex] = lastLine.trimEnd() + ellipsis
+        }
+        val baselineOffset = -paint.fontMetrics.ascent
+        canvas.save()
+        canvas.clipRect(left, top, left + maxWidth, bottom)
+        lines.forEachIndexed { index, line ->
+            canvas.drawText(line, left, top + baselineOffset + lineHeight * index, paint)
+        }
+        canvas.restore()
+    }
+
+    private fun wrapText(value: String, paint: Paint, maxWidth: Float): MutableList<String> {
+        val lines = mutableListOf<String>()
+        var currentLine = StringBuilder()
+        value.trim().split(Regex("\\s+")).forEach { word ->
+            var remaining = word
+            while (remaining.isNotEmpty()) {
+                val candidate = if (currentLine.isEmpty()) remaining else "${currentLine} $remaining"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    currentLine = StringBuilder(candidate)
+                    remaining = ""
+                } else if (currentLine.isNotEmpty()) {
+                    lines += currentLine.toString()
+                    currentLine = StringBuilder()
+                } else {
+                    var end = remaining.length
+                    while (end > 1 && paint.measureText(remaining.substring(0, end)) > maxWidth) end--
+                    lines += remaining.substring(0, end)
+                    remaining = remaining.substring(end)
+                }
+            }
+        }
+        if (currentLine.isNotEmpty()) lines += currentLine.toString()
+        return lines
     }
 
     private fun customerAddress(document: BillDocument): String {
