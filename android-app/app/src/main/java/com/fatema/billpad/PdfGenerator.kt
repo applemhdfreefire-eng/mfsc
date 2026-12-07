@@ -206,7 +206,7 @@ object PdfGenerator {
         canvas.drawRect(488f, 96.7f, 492f + dateWidth, 108.9f, white)
         drawPaperText(canvas, date, 490f, 97.7f, dateWidth + 2f, 10.2f)
         drawPaperText(canvas, document.customerName, 83f, 123f, 510f, 12f)
-        drawWrappedPaperText(canvas, customerAddress(document), 83f, 144.9f, 510f, 183f, 11f)
+        drawWrappedPaperText(canvas, customerAddress(document), 83f, 144.9f, 510f, 183f, 10f)
 
         items.forEachIndexed { index, item ->
             val rowTop = 186f + 18.48f * index
