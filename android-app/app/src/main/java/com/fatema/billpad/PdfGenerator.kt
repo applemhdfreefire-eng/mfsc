@@ -175,9 +175,9 @@ object PdfGenerator {
         canvas.drawRect(119f, 21f, 491f, 48f, white)
         drawPaperText(canvas, "MST FATEMA SEWING CORNER", 119f, 24f, 372f, 22f, Color.rgb(7, 132, 72), true, "serif", Paint.Align.CENTER)
         canvas.drawRect(120f, 62f, 492f, 77f, white)
+        canvas.drawRect(92f, 78f, 522f, 91f, white)
         drawPaperText(canvas, "New Bongo Market, Jamgora, Ashulia, Savar, Dhaka", 120f, 64f, 372f, 12f, Color.rgb(53, 101, 155), true, alignment = Paint.Align.CENTER)
-        canvas.drawRect(92f, 75f, 522f, 91f, white)
-        drawPaperText(canvas, "Mobile: 01336-963085, E-mail: mstfatemasewingcorner@gmail.com", 92f, 77f, 430f, 11f, Color.rgb(23, 23, 23), true, alignment = Paint.Align.CENTER, fitToWidth = true)
+        drawPaperText(canvas, "Mobile: 01336-963085, E-mail: mstfatemasewingcorner@gmail.com", 92f, 79f, 430f, 9.5f, Color.rgb(23, 23, 23), true, alignment = Paint.Align.CENTER, fitToWidth = true)
 
         canvas.drawRect(72f, 91f, 230f, 109f, white)
         if (document.billNumber.isNotEmpty()) {
