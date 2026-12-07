@@ -18,6 +18,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.provider.MediaStore
+import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
 import java.text.DecimalFormat
@@ -30,14 +31,19 @@ object PdfGenerator {
     private const val PAGE_HEIGHT = 792
     private val amountFormat = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale("en", "US")))
     @Volatile private var previewTemplateBitmap: Bitmap? = null
+    @Volatile private var previewSignatureBitmap: Bitmap? = null
 
-    fun create(context: Context, document: BillDocument, challan: Boolean = false): File? {
+    data class SavedPdf(val fileName: String, val uri: Uri)
+
+    fun create(context: Context, document: BillDocument, challan: Boolean = false): SavedPdf? {
         val pdf = buildDocument(context, document, challan)
         val type = if (document.documentType == "quotation") "quotation" else if (challan) "challan" else "bill"
         val fileName = "fatema-$type-${document.billNumber}.pdf"
-        val output = save(context, pdf, fileName)
-        pdf.close()
-        return output
+        return try {
+            save(context, pdf, fileName)?.let { SavedPdf(fileName, it) }
+        } finally {
+            pdf.close()
+        }
     }
 
     class PdfPrintAdapter(
@@ -89,14 +95,20 @@ object PdfGenerator {
     fun buildDocument(context: Context, document: BillDocument, challan: Boolean = false): PdfDocument {
         val pdf = PdfDocument()
         val template = loadTemplate(context)
-        val pages = if (document.items.isEmpty()) listOf(emptyList()) else document.items.chunked(26)
-        pages.forEachIndexed { index, pageItems ->
-            val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, index + 1).create()
-            val page = pdf.startPage(pageInfo)
-            drawPage(page.canvas, document, pageItems, index, pages.size, challan, template)
-            pdf.finishPage(page)
+        val signature = loadSignature(context)
+        try {
+            val orderedItems = document.items.asReversed()
+            val pages = if (orderedItems.isEmpty()) listOf(emptyList()) else orderedItems.chunked(26)
+            pages.forEachIndexed { index, pageItems ->
+                val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, index + 1).create()
+                val page = pdf.startPage(pageInfo)
+                drawPage(page.canvas, document, pageItems, index, pages.size, challan, template, signature)
+                pdf.finishPage(page)
+            }
+        } finally {
+            template.recycle()
+            signature.recycle()
         }
-        template.recycle()
         return pdf
     }
 
@@ -108,7 +120,8 @@ object PdfGenerator {
         width: Float,
         height: Float
     ) {
-        val pages = if (document.items.isEmpty()) listOf(emptyList()) else document.items.chunked(26)
+        val orderedItems = document.items.asReversed()
+        val pages = if (orderedItems.isEmpty()) listOf(emptyList()) else orderedItems.chunked(26)
         val template = synchronized(this) {
             previewTemplateBitmap ?: BitmapFactory.decodeResource(
                 context.resources,
@@ -116,9 +129,16 @@ object PdfGenerator {
                 BitmapFactory.Options().apply { inSampleSize = 4 }
             )?.also { previewTemplateBitmap = it }
         } ?: throw IllegalStateException("The bill template could not be loaded.")
+        val signature = synchronized(this) {
+            previewSignatureBitmap ?: BitmapFactory.decodeResource(
+                context.resources,
+                R.drawable.owner_signature,
+                BitmapFactory.Options().apply { inSampleSize = 2 }
+            )?.also { previewSignatureBitmap = it }
+        } ?: throw IllegalStateException("The owner signature could not be loaded.")
         canvas.save()
         canvas.scale(width / PAGE_WIDTH, height / PAGE_HEIGHT)
-        drawPage(canvas, document, pages.first(), 0, pages.size, challan, template)
+        drawPage(canvas, document, pages.first(), 0, pages.size, challan, template, signature)
         canvas.restore()
     }
 
@@ -126,36 +146,44 @@ object PdfGenerator {
         BitmapFactory.decodeResource(context.resources, R.drawable.bill_template)
             ?: throw IllegalStateException("The bill template could not be loaded.")
 
-    private fun save(context: Context, pdf: PdfDocument, fileName: String): File? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+    private fun loadSignature(context: Context): Bitmap =
+        BitmapFactory.decodeResource(context.resources, R.drawable.owner_signature)
+            ?: throw IllegalStateException("The owner signature could not be loaded.")
+
+    private fun save(context: Context, pdf: PdfDocument, fileName: String): Uri? {
+        val directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-            return try {
-                val output = context.contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Could not open the downloaded PDF.")
-                output.use { pdf.writeTo(it) }
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                context.contentResolver.update(uri, values, null, null)
-                File(Environment.DIRECTORY_DOWNLOADS, fileName)
-            } catch (error: Exception) {
-                context.contentResolver.delete(uri, null, null)
-                null
+            } else {
+                if (!directory.exists() && !directory.mkdirs()) return null
+                put(MediaStore.MediaColumns.DATA, File(directory, fileName).absolutePath)
             }
         }
-        val directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (!directory.exists()) directory.mkdirs()
-        val file = File(directory, fileName)
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+        val uri = context.contentResolver.insert(collection, values) ?: return null
         return try {
-            FileOutputStream(file).use { pdf.writeTo(it) }
-            file
-        } catch (_: Exception) {
-            null
+            val output = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Could not open the downloaded PDF.")
+            output.use { pdf.writeTo(it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                if (context.contentResolver.update(uri, values, null, null) == 0) {
+                    throw IllegalStateException("The downloaded PDF could not be made available.")
+                }
+            }
+            uri
+        } catch (error: Exception) {
+            context.contentResolver.delete(uri, null, null)
+            throw error
         }
     }
 
@@ -166,7 +194,8 @@ object PdfGenerator {
         pageIndex: Int,
         pageCount: Int,
         challan: Boolean,
-        template: Bitmap
+        template: Bitmap,
+        signature: Bitmap
     ) {
         val white = Paint().apply { color = Color.WHITE }
         val templatePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
@@ -212,7 +241,7 @@ object PdfGenerator {
             val rowTop = 186f + 18.48f * index
             val itemDescription = item.description + if (item.brandOrigin.isNotEmpty()) " - ${item.brandOrigin}" else ""
             val itemQuantity = DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(item.quantity)
-            drawPaperText(canvas, itemDescription, 83f, rowTop, 258f, 12f)
+            drawItemDescription(canvas, itemDescription, 83f, rowTop, 258f, 18.48f)
             drawPaperText(canvas, itemQuantity, 350f, rowTop + 0.5f, 16f, 11f, alignment = Paint.Align.RIGHT)
             drawPaperText(canvas, item.unit, 368.7f, rowTop + 0.5f, 50f, 12f)
             if (!challan) {
@@ -225,6 +254,60 @@ object PdfGenerator {
             drawPaperText(canvas, amountFormat.format(document.total), 510.1f, 667f, 101.9f, 12f)
             drawPaperText(canvas, numberToWords(document.total), 75.5f, 685f, 520f, 11f)
         }
+        if (pageIndex == pageCount - 1) {
+            canvas.drawBitmap(
+                signature,
+                null,
+                RectF(462f, 704f, 518f, 738f),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+        }
+    }
+
+    private fun drawItemDescription(
+        canvas: Canvas,
+        value: String,
+        left: Float,
+        top: Float,
+        maxWidth: Float,
+        rowHeight: Float
+    ) {
+        val regularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(23, 23, 23)
+            textSize = 12f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        if (regularPaint.measureText(value) <= maxWidth) {
+            drawPaperText(canvas, value, left, top, maxWidth, 12f)
+            return
+        }
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(23, 23, 23)
+            textSize = 8.5f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        val lineHeight = 8.5f
+        val maxLines = (rowHeight / lineHeight).toInt().coerceAtLeast(1)
+        val lines = wrapText(value, paint, maxWidth)
+        val visibleLines = if (lines.size <= maxLines) {
+            lines
+        } else {
+            lines.take(maxLines).toMutableList().apply {
+                var lastLine = last()
+                while (lastLine.isNotEmpty() && paint.measureText("$lastLine…") > maxWidth) {
+                    lastLine = lastLine.dropLast(1)
+                }
+                this[this.lastIndex] = lastLine.trimEnd() + "…"
+            }
+        }
+        val baselineOffset = -paint.fontMetrics.ascent
+        canvas.save()
+        canvas.clipRect(left, top, left + maxWidth, top + rowHeight)
+        visibleLines.forEachIndexed { index, line ->
+            canvas.drawText(line, left, top + baselineOffset + lineHeight * index, paint)
+        }
+        canvas.restore()
     }
 
     private fun drawPaperText(
