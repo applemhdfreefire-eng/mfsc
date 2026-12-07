@@ -177,7 +177,7 @@ object PdfGenerator {
         canvas.drawRect(120f, 62f, 492f, 77f, white)
         drawPaperText(canvas, "New Bongo Market, Jamgora, Ashulia, Savar, Dhaka", 120f, 64f, 372f, 12f, Color.rgb(53, 101, 155), true, alignment = Paint.Align.CENTER)
         canvas.drawRect(92f, 75f, 522f, 91f, white)
-        drawPaperText(canvas, "Mobile: 01336-963085, E-mail: mstfatemasewingcorner@gmail.com", 92f, 77f, 430f, 11f, Color.rgb(23, 23, 23), true, alignment = Paint.Align.CENTER)
+        drawPaperText(canvas, "Mobile: 01336-963085, E-mail: mstfatemasewingcorner@gmail.com", 92f, 77f, 430f, 11f, Color.rgb(23, 23, 23), true, alignment = Paint.Align.CENTER, fitToWidth = true)
 
         canvas.drawRect(72f, 91f, 230f, 109f, white)
         if (document.billNumber.isNotEmpty()) {
@@ -237,7 +237,8 @@ object PdfGenerator {
         color: Int = Color.rgb(23, 23, 23),
         bold: Boolean = false,
         family: String = "sans-serif",
-        alignment: Paint.Align = Paint.Align.LEFT
+        alignment: Paint.Align = Paint.Align.LEFT,
+        fitToWidth: Boolean = false
     ) {
         if (value.isEmpty()) return
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -245,6 +246,9 @@ object PdfGenerator {
             this.textSize = textSize
             typeface = Typeface.create(family, if (bold) Typeface.BOLD else Typeface.NORMAL)
             textAlign = alignment
+        }
+        if (fitToWidth && paint.measureText(value) > maxWidth) {
+            paint.textSize = (paint.textSize * maxWidth / paint.measureText(value)).coerceAtLeast(8f)
         }
         val displayText = if (paint.measureText(value) <= maxWidth) {
             value
