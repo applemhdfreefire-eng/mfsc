@@ -1533,7 +1533,7 @@ class MainActivity : Activity() {
                 val option = (convertView as? TextView) ?: TextView(this@MainActivity)
                 option.text = getItem(position) ?: ""
                 option.textSize = 13f
-                option.setTextColor(Color.rgb(245, 247, 255))
+                option.setTextColor(Color.WHITE)
                 option.setPadding(dp(14), dp(14), dp(14), dp(14))
                 option.background = rounded(0xff202a49.toInt(), Color.TRANSPARENT, 8)
                 return option
