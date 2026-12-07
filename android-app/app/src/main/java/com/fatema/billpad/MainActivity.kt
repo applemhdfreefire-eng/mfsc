@@ -6,6 +6,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,6 +22,7 @@ import android.text.TextWatcher
 import android.widget.ImageView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
@@ -43,7 +45,7 @@ class MainActivity : Activity() {
     private val unitOptions = arrayOf("Pcs", "Set", "Ltr", "Dzn", "Kg")
     private val session by lazy { getSharedPreferences("fatema_native", Context.MODE_PRIVATE) }
     private var pendingDownload: Pair<BillDocument, Boolean>? = null
-    private var pendingDownloadNotification: String? = null
+    private var pendingDownloadNotification: PdfGenerator.SavedPdf? = null
     private var navigationDrawer: View? = null
     private var navigationScrim: View? = null
     private var screenBackAction: (() -> Unit)? = null
@@ -54,11 +56,50 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = DocumentStore(this)
+        applySystemBarInsets()
         window.statusBarColor = Color.rgb(23, 62, 88)
         window.navigationBarColor = Color.rgb(32, 63, 86)
         if (!store.accountExists()) showSetup()
         else if (!session.getBoolean("authenticated", false)) showLogin()
         else showHome("bill")
+    }
+
+    private fun applySystemBarInsets() {
+        val content = findViewById<View>(android.R.id.content)
+        val left = content.paddingLeft
+        val top = content.paddingTop
+        val right = content.paddingRight
+        val bottom = content.paddingBottom
+        content.setOnApplyWindowInsetsListener { view, insets ->
+            val systemInsets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or
+                        WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.systemGestures()
+                )
+                intArrayOf(bars.left, bars.top, bars.right, bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                intArrayOf(
+                    insets.systemWindowInsetLeft,
+                    insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight,
+                    insets.systemWindowInsetBottom
+                )
+            }
+            view.setPadding(
+                left + systemInsets[0],
+                top + systemInsets[1],
+                right + systemInsets[2],
+                bottom + systemInsets[3]
+            )
+            insets
+        }
+    }
+
+    private fun showScreen(view: View) {
+        setContentView(view)
+        findViewById<View>(android.R.id.content).requestApplyInsets()
     }
 
     @Deprecated("Use the OnBackPressedDispatcher API when migrating to AndroidX")
@@ -410,7 +451,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(14), 0, 0)
         })
         content.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setContentView(page(content))
+        showScreen(page(content))
     }
 
     private fun showLogin() {
@@ -459,7 +500,7 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(3) })
         content.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setContentView(page(content))
+        showScreen(page(content))
     }
 
     private fun showHome(
@@ -636,7 +677,7 @@ class MainActivity : Activity() {
             }
         }
         root.addView(page(content), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(withNavigationDrawer(root, typeName))
+        showScreen(withNavigationDrawer(root, typeName))
     }
 
     private fun showEditor(documentType: String, existing: BillDocument?) {
@@ -1012,7 +1053,7 @@ class MainActivity : Activity() {
         })
 
         root.addView(page(content), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(withNavigationDrawer(root, documentType))
+        showScreen(withNavigationDrawer(root, documentType))
     }
 
     private fun showCustomers(editingCustomerId: Long? = null) {
@@ -1120,7 +1161,7 @@ class MainActivity : Activity() {
             content.addView(row, panelLayout(dp(8)))
         }
         root.addView(page(content), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(withNavigationDrawer(root, ""))
+        showScreen(withNavigationDrawer(root, ""))
     }
 
     private fun showPasswordPage() {
@@ -1167,7 +1208,7 @@ class MainActivity : Activity() {
             })
         })
         root.addView(page(content), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(withNavigationDrawer(root, ""))
+        showScreen(withNavigationDrawer(root, ""))
     }
 
     private fun showBackupPage() {
@@ -1215,7 +1256,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
         })
         root.addView(page(content), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(withNavigationDrawer(root, ""))
+        showScreen(withNavigationDrawer(root, ""))
     }
 
     private fun showDetail(id: Long) {
@@ -1303,7 +1344,7 @@ class MainActivity : Activity() {
                 }.show()
         }, actionLayout())
         root.addView(page(content), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(withNavigationDrawer(root, typeName))
+        showScreen(withNavigationDrawer(root, typeName))
     }
 
     private fun downloadPdf(document: BillDocument, challan: Boolean) {
@@ -1314,11 +1355,16 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 500)
             return
         }
-        val file = PdfGenerator.create(this, document, challan)
-        if (file == null) showToast("PDF could not be created.", true)
+        val savedPdf = try {
+            PdfGenerator.create(this, document, challan)
+        } catch (error: Exception) {
+            showToast("PDF could not be saved: ${error.localizedMessage ?: "storage error"}", true)
+            return
+        }
+        if (savedPdf == null) showToast("PDF could not be created.", true)
         else {
-            showToast("Saved to Downloads: ${file.name}")
-            showDownloadNotification(file.name)
+            showToast("Saved to Downloads: ${savedPdf.fileName}")
+            showDownloadNotification(savedPdf)
         }
     }
 
@@ -1336,30 +1382,30 @@ class MainActivity : Activity() {
                 }
             }
             501 -> {
-                val fileName = pendingDownloadNotification
+                val savedPdf = pendingDownloadNotification
                 pendingDownloadNotification = null
-                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && fileName != null) {
-                    postDownloadNotification(fileName)
-                } else if (fileName != null) {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && savedPdf != null) {
+                    postDownloadNotification(savedPdf)
+                } else if (savedPdf != null) {
                     showToast("Enable notifications to see PDF download alerts.", true)
                 }
             }
         }
     }
 
-    private fun showDownloadNotification(fileName: String) {
+    private fun showDownloadNotification(savedPdf: PdfGenerator.SavedPdf) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            pendingDownloadNotification = fileName
+            pendingDownloadNotification = savedPdf
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 501)
             return
         }
-        postDownloadNotification(fileName)
+        postDownloadNotification(savedPdf)
     }
 
     @Suppress("DEPRECATION")
-    private fun postDownloadNotification(fileName: String) {
+    private fun postDownloadNotification(savedPdf: PdfGenerator.SavedPdf) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -1372,7 +1418,17 @@ class MainActivity : Activity() {
                 }
             )
         }
-        val message = "$fileName saved to Downloads"
+        val message = "${savedPdf.fileName} saved to Downloads"
+        val openPdfIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(savedPdf.uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val openPdfPendingIntent = PendingIntent.getActivity(
+            this,
+            savedPdf.uri.hashCode(),
+            openPdfIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, downloadNotificationChannelId)
         } else {
@@ -1383,6 +1439,7 @@ class MainActivity : Activity() {
             .setContentTitle("Download complete")
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message))
+            .setContentIntent(openPdfPendingIntent)
             .setCategory(Notification.CATEGORY_STATUS)
             .setAutoCancel(true)
             .build()
