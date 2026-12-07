@@ -1529,6 +1529,15 @@ class MainActivity : Activity() {
 
     private fun autocompleteAdapter(values: List<String>): ArrayAdapter<String> =
         object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, values) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val option = (convertView as? TextView) ?: TextView(this@MainActivity)
+                option.text = getItem(position) ?: ""
+                option.textSize = 13f
+                option.setTextColor(Color.WHITE)
+                option.setPadding(dp(14), dp(14), dp(14), dp(14))
+                return option
+            }
+
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val option = (convertView as? TextView) ?: TextView(this@MainActivity)
                 option.text = getItem(position) ?: ""
